@@ -7,8 +7,9 @@ version may require forks to migrate, and a patch version is a backward-compatib
 ## [Unreleased]
 
 The orchestrator records a reassessment of the portfolio in a synthesis checkpoint, so a
-fresh session recovers what remains to prove and why the next mission is worth making.
-Nothing to migrate: no format or check changes.
+fresh session recovers what remains to prove and why the next mission is worth making. An
+active route declares the open statements it rests on, and the checker groups the routes
+that share one. Nothing to migrate: the one new field, `needs`, is optional.
 
 ### Added
 
@@ -21,6 +22,24 @@ Nothing to migrate: no format or check changes.
   session reads it after the checker's summary. `templates/checkpoint.md` points to it, and
   the worked example gains one, `2026-09-02-example-synthesis.md`. Prompted by feedback from
   a long unresolved search (#13).
+- `needs` on an active route (SPECIFICATION.md, *Formats → Portfolio*): the open statements
+  its objective rests on, each a live candidate id or the id of an open node, so a route
+  points to the original statement and its status rather than a paraphrase. The checker
+  rejects any other entry, including a definition, and flags a need that has since been
+  closed, proved or refuted. A shared finite benchmark is declared as a candidate for the
+  coverage it must reach, closed by the checkpoint that cites the run meeting it.
+  `templates/portfolio.yaml` shows the field.
+- *Shared statements* in the summary of `check.py`: one `shared` line per open statement
+  that two or more routes rest on, through an active route's `needs` or a blocked route's
+  `blocker`, with its status, the checkpoint that proposed it or the module that states it
+  (a `--fast` run omits the module), and the routes. A synthesis checkpoint can cite the
+  group. The *Workflow* loop asks the orchestrator, before launching several missions at
+  once, to compare their briefs and declare each overlap on every route concerned. In the
+  Paley search, 4 of 18 confirmed shared dependencies were missed before dispatch, each one
+  declared on at most one of the routes (#13).
+- A project adopting the checkpoint format with its run records kept outside
+  `research/runs/` may leave out `artifacts:` and link commit-pinned evidence from the
+  body (*Formats → Checkpoint*).
 
 ## [0.6.1] - 2026-11-08
 

@@ -24,7 +24,8 @@ cover several small explorations.
 ## What we learned
 
 Each item marked *established* (an argument written out, not certified), *observed*
-(computation or examples, citing the run under `artifacts:` when a conclusion rests on it)
+(computation or examples, citing the run under `artifacts:` when a conclusion rests on it,
+or by a link pinned to a commit when the run is kept outside `research/runs/`)
 or *intuition*. An observation stays an observation; a candidate goes in the front matter
 only once a statement precise enough to prove or refute has emerged.
 
@@ -40,7 +41,7 @@ The next action, and what it would decide.
 <!-- A synthesis checkpoint (SPECIFICATION.md, Formats → Checkpoint) is the orchestrator's
      reassessment of the portfolio. Under the same headings it says: which results removed
      or weakened a route's obligations and which left its gap open; each open obligation, as
-     a cand: once precise, with the routes resting on it; the mission chosen and what each
+     a cand: once precise, with the routes resting on it (check.py's "shared" lines); the mission chosen and what each
      plausible outcome would teach; each route set aside with its obstacle; a reading path
      of a few files. "No change to the plan" is a valid conclusion if it says what was
      learned. A filled-in one is example/research/explorations/2026-09-02-example-synthesis.md. -->

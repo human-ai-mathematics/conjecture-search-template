@@ -17,10 +17,13 @@ ROOT = Path(__file__).resolve().parents[2]
 def analyze(root: Path | None = None, labels: dict[str, dict] | None = None, *,
             fast: bool = False) -> dict:
     """Validate ``root`` and return ``{"errors", "nodes", "drafts", "target",
-    "approaches", "candidates", "mentions", "latest", "fast", "impact"}``.
+    "approaches", "candidates", "needs", "shared", "mentions", "latest", "fast",
+    "impact"}``.
 
     ``drafts`` are the dossiers no proof record names; they are left out of the published
-    site. ``impact`` groups fingerprint mismatches by changed dossier or statement,
+    site. ``shared`` maps each open statement that two or more routes rest on — an active
+    route's ``needs`` or a blocked route's ``blocker`` — to those routes and to where the
+    statement lives. ``impact`` groups fingerprint mismatches by changed dossier or statement,
     recording affected nodes, dossiers, certification sources, the fingerprint each source
     recorded and their validation errors.
     Missing fingerprints remain ordinary errors, not claims that a version changed.
@@ -37,7 +40,7 @@ def analyze(root: Path | None = None, labels: dict[str, dict] | None = None, *,
     nodes = ledger.check(root, labels, errors)
     impact: dict[str, list[dict]] = {}
     drafts = proofs.check(root, nodes, labels, errors, impact)
-    state = search.check(root, nodes, errors)
+    state = search.check(root, nodes, errors, labels)
     return {"errors": errors, "nodes": nodes, "drafts": drafts, "fast": labels is None,
             "impact": impact, **state}
 

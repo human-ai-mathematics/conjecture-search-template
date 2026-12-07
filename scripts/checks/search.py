@@ -1,11 +1,13 @@
 """Search state: the brief, the portfolio of routes, and the checkpoint log.
 
 None of this is mathematical truth, so none of it is in the ledger. It only points into
-the ledger by id: the brief's target, a route's blocker. A
+the ledger by id: the brief's target, a route's blocker and its needs. A
 statement not yet stable enough to be a node is a *candidate*, proposed in a checkpoint's
 ``candidates:`` and ended by a later ``closes:``; the log is append-only, so which
 candidates are live is derived here and recorded nowhere. So is where each route was last
 discussed: the latest checkpoint that names it, which is where a resumed session looks.
+And so is which routes rest on the same open statement: an active route's ``needs`` and a
+blocked route's ``blocker``, grouped by the statement they name.
 """
 from __future__ import annotations
 
@@ -22,7 +24,7 @@ RUNS = "research/runs"
 
 APPROACH_ID_RE = re.compile(r"^ap:[a-z0-9][a-z0-9-]*$")
 CANDIDATE_ID_RE = re.compile(r"^cand:[a-z0-9][a-z0-9-]*$")
-APPROACH_FIELDS = {"id", "objective", "state", "blocker", "reopen_if", "next"}
+APPROACH_FIELDS = {"id", "objective", "state", "blocker", "reopen_if", "next", "needs"}
 APPROACH_STATES = {"active", "blocked", "closed"}
 CHECKPOINT_FIELDS = {"artifacts", "candidates", "closes"}
 SETTLED = {"proved", "refuted"}
@@ -87,6 +89,9 @@ def load_portfolio(root: Path, errors: list[str]) -> dict[str, dict] | None:
         for field in ("blocker", "reopen_if"):
             if state != "blocked" and field in approach:
                 errors.append(f"{where}.{field}: only for a blocked route")
+        if state != "active" and "needs" in approach:
+            errors.append(f"{where}.needs: only for an active route; a blocked route names "
+                          "its blocker")
     return approaches
 
 
@@ -150,21 +155,76 @@ def last_mention(root: Path, route: str, log: list[Path]) -> str | None:
     return None
 
 
-def check(root: Path, nodes: dict[str, dict], errors: list[str]) -> dict:
+def _open_statement(ref: str, nodes: dict[str, dict], candidates: dict[str, dict],
+                    proposed: dict[str, dict], *, need: bool = False) -> str | None:
+    """Why ``ref`` cannot be something a route waits on, or ``None`` when it can."""
+    if ref in candidates:
+        return None
+    if ref in proposed:
+        return f"'{ref}' was closed; name the statement that replaced it, or drop it"
+    if ref not in nodes:
+        return (f"'{ref}' is neither a ledger node nor a live candidate; name the original "
+                "statement by its id, never a paraphrase")
+    status = nodes[ref].get("status")
+    if not one_of(status, SETTLED):
+        if need and status != "open":
+            return f"'{ref}' is {status}, not an open statement; drop it"
+        return None
+    if not need:
+        return f"'{ref}' is now {status}; reopen or close the route"
+    if status == "proved":
+        return f"'{ref}' is now proved; drop it, and say in a checkpoint what it bought"
+    return f"'{ref}' is now refuted; reassess the route"
+
+
+def describe(root: Path, ref: str, nodes: dict[str, dict], candidates: dict[str, dict],
+             labels: dict[str, dict] | None) -> dict:
+    """Where the statement ``ref`` is stated and what is known of it, for the summary: the
+    checkpoint that proposed a candidate, the module that states a node. ``source`` is
+    ``None`` for a node when the manuscript was not read."""
+    if ref in candidates:
+        return {"kind": "candidate", "status": "live",
+                "source": Path(candidates[ref]["source"]).relative_to(root).as_posix()}
+    return {"kind": "node", "status": nodes.get(ref, {}).get("status"),
+            "source": ((labels or {}).get(ref) or {}).get("file")}
+
+
+def check(root: Path, nodes: dict[str, dict], errors: list[str],
+          labels: dict[str, dict] | None = None) -> dict:
     target = brief_target(root, nodes, errors)
     approaches = load_portfolio(root, errors)
     proposed, log = read_checkpoints(root, nodes, errors)
     candidates = {cid: entry for cid, entry in proposed.items() if not entry["closed"]}
+    resting: dict[str, list[str]] = {}
+    needs: dict[str, list[str]] = {}
     for aid, approach in sorted((approaches or {}).items()):
+        state = approach.get("state")
         blocker = approach.get("blocker")
-        if not _text(blocker):
+        if _text(blocker):
+            problem = _open_statement(blocker, nodes, candidates, proposed)
+            if problem is None:
+                if state == "blocked":
+                    resting.setdefault(blocker, []).append(aid)
+            elif blocker in nodes:
+                errors.append(f"{PORTFOLIO} {aid}.blocker: {problem}")
+            else:
+                errors.append(f"{PORTFOLIO} {aid}.blocker: '{blocker}' is neither a ledger "
+                              "node nor a live candidate")
+        if "needs" not in approach:
             continue
-        if blocker not in nodes and blocker not in candidates:
-            errors.append(f"{PORTFOLIO} {aid}.blocker: '{blocker}' is neither a ledger node "
-                          "nor a live candidate")
-        elif one_of(nodes.get(blocker, {}).get("status"), SETTLED):
-            errors.append(f"{PORTFOLIO} {aid}.blocker: '{blocker}' is now "
-                          f"{nodes[blocker]['status']}; reopen or close the route")
+        where = f"{PORTFOLIO} {aid}"
+        if approach["needs"] is None:
+            errors.append(f"{where}.needs: must be a list; leave the field out when the route "
+                          "needs nothing")
+        needs[aid] = string_list(approach, "needs", where, errors)
+        for ref in needs[aid]:
+            problem = _open_statement(ref, nodes, candidates, proposed, need=True)
+            if problem is not None:
+                errors.append(f"{where}.needs: {problem}")
+            elif state == "active":
+                resting.setdefault(ref, []).append(aid)
+    shared = {ref: {"routes": routes, **describe(root, ref, nodes, candidates, labels)}
+              for ref, routes in sorted(resting.items()) if len(routes) > 1}
     status = nodes.get(target, {}).get("status")
     # A proved target can still motivate alternative proofs or stronger results.
     # A refuted target cannot have an active search for a proof of that same claim.
@@ -174,5 +234,6 @@ def check(root: Path, nodes: dict[str, dict], errors: list[str]) -> dict:
             errors.append(f"{PORTFOLIO}: the target '{target}' is {status}; close "
                           f"{', '.join(active)}")
     return {"target": target, "approaches": approaches or {}, "candidates": candidates,
+            "needs": needs, "shared": shared,
             "mentions": {aid: last_mention(root, aid, log) for aid in approaches or {}},
             "latest": log[-1].relative_to(root).as_posix() if log else None}

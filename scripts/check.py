@@ -38,14 +38,21 @@ def summary(report: dict) -> None:
         print(f"target: {report['target']} ({target.get('status')})")
     routes = report["approaches"]
     for aid, route in sorted(routes.items()):
-        blocker = f" on {route['blocker']}" if route.get("state") == "blocked" else ""
+        blocker = (f" on {route['blocker']}"
+                   if route.get("state") == "blocked" and route.get("blocker") else "")
         seen = report["mentions"].get(aid)
         print(f"route {aid}: {route.get('state')}{blocker}"
               + (f" (last in {seen})" if seen else ""))
         if route.get("state") != "closed" and isinstance(route.get("next"), str):
             print(f"  next: {' '.join(route['next'].split())}")
+        if report["needs"].get(aid):
+            print(f"  needs: {', '.join(report['needs'][aid])}")
     for cid, candidate in report["candidates"].items():
         print(f"candidate {cid}: {candidate['statement'].strip().splitlines()[0]}")
+    for ref, group in report["shared"].items():
+        where = f", {group['source']}" if group["source"] else ""
+        print(f"shared {ref} ({group['status']} {group['kind']}{where}): "
+              + ", ".join(f"{aid} ({routes[aid].get('state')})" for aid in group["routes"]))
     for path in report["drafts"]:
         print(f"draft {path}: no proof record names it")
     if report["latest"]:

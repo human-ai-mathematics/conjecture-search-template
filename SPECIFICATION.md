@@ -163,6 +163,10 @@ approaches:
     state: blocked                  # active | blocked | closed
     blocker: cand:transport-compatibility
     next: Test compatibility on two overlapping balls, where both maps are explicit.
+  - id: ap:energy-descent
+    objective: Bound the energy of a minimal gluing by descent on the overlap.
+    state: active
+    needs: [cand:transport-compatibility, cand:overlap-energy-bound]
 ```
 
 Every route lives here, from the first one. A `blocked` route names its `blocker`: a node id or a
@@ -177,6 +181,19 @@ A refuted target leaves no route `active` in its proof search; a corrected formu
 become a different target. A checkpoint records why a route changed state, distinguishing
 an accomplished objective from an abandoned one or a proved impossibility. A proof of the
 target alone neither refutes another route's premises nor closes that route.
+
+`needs`, optional and only on an `active` route, lists the open statements its objective rests
+on that do not stop it now: each entry a live candidate id or the id of an `open` node, so the
+route points to the original statement and its status, never to a paraphrase. The checker flags
+any other entry, and an entry that becomes settled or closed: a proved need is dropped, with a
+checkpoint saying what it bought; a refuted need calls for reassessing the route. The summary
+groups the routes that rest on one statement — an active route's `needs`, a blocked route's
+`blocker` — so two formulations waiting on the same estimate show as one obstacle; a synthesis
+checkpoint can cite the group by its id. A shared finite benchmark is a need too, stated as a
+candidate for the coverage it must reach — *certified bounds at every prime in a stated range,
+selected by a stated rule* — rather than as the file that meets it; the checkpoint that closes
+the candidate once a run meets that coverage cites the run, under `artifacts:` or by a pinned
+link from its body.
 
 ### Checkpoint — `research/explorations/<date>-<slug>.md`
 
@@ -200,8 +217,9 @@ the next mission without reading the whole log:
 - *What we learned* — which results removed or weakened an obligation of a route, and which
   useful results left its main gap open, by id.
 - *What resists* — each obligation still open, as a `cand:` once it is precise enough, with
-  the routes that rest on it: two formulations waiting on the same estimate are one
-  obstacle, not two.
+  the routes that rest on it, declared in their `needs` or `blocker` and grouped by the
+  checker's summary: two formulations waiting on the same estimate are one obstacle, not
+  two.
 - *Proposed next step* — the mission chosen, what each of its plausible outcomes would
   teach, each route set aside with the obstacle that stopped it, and a reading path: the few
   files a fresh session should open first.
@@ -226,12 +244,17 @@ closes: [cand:old-guess]    # earlier candidates this one ends
 ---
 ```
 
-Every field is optional. A **candidate** is a tentative statement: no manuscript anchor, no
+Every field is optional. A project that adopts this format with its run records kept
+elsewhere may leave out `artifacts:` and link the evidence from the body instead, pinned to a
+commit; the checker then verifies nothing about those links.
+
+A **candidate** is a tentative statement: no manuscript anchor, no
 status, no certification, and its `statement:` is the only copy. Candidate ids are unique
 across the log and never a node id. `closes:` ends a candidate an earlier checkpoint
-proposed — never the same one or a later one — because it died, or because it was
+proposed — never the same one or a later one — because it died; because it was
 **promoted**: given a manuscript `:label:` and a ledger node, which the closing checkpoint
-names. A statement ready to be a node on its first appearance — an exact witness, checked
+names; or, for a benchmark stated as a candidate (*Portfolio*), because a run met the
+coverage it states, which the closing checkpoint cites. A statement ready to be a node on its first appearance — an exact witness, checked
 by hand — skips the candidate stage and is proposed directly as a manuscript claim.
 
 ### Run — `research/runs/<date>-<slug>.py`
@@ -470,8 +493,10 @@ reviewer's job. Fingerprints cover direct `depends_on` and `assumes` statements,
 recursive hash of the dependency graph. Structural dependency checks are separate.
 
 `check.py` prints each error as a `FAIL` line, then a summary: nodes by status, routes by
-state with their `next` test and latest checkpoint, live candidates, draft dossiers and the
-latest checkpoint. `--impact` replaces the summary and repeated fingerprint-mismatch
+state with their `next` test, `needs` and latest checkpoint, live candidates, the routes
+grouped by a statement they share (with the checkpoint that proposed a candidate, or the
+module that states a node; `--fast` omits the module), draft dossiers and the latest
+checkpoint. `--impact` replaces the summary and repeated fingerprint-mismatch
 messages with groups headed by the changed statement id or dossier path. Each row names
 an affected node, its dossier and the review path or human acceptance to renew. This is
 scope for a grouped mission, not a mathematical impact assessment or a diff. Other errors
@@ -546,11 +571,15 @@ A recommended session follows this loop; the certification and write-surface req
 still apply when the work calls for a different sequence:
 
 1. Run `uv run scripts/check.py` and read its summary: the target, each route with its
-  `next` test and the last checkpoint that names it, the live candidates, the draft
-   dossiers, and any certification an edit has lifted.
+  `next` test, its `needs` and the last checkpoint that names it, the live candidates, the
+   routes grouped by a statement they share, the draft dossiers, and any certification an
+   edit has lifted.
 2. Pick a route of the portfolio that is not blocked.
 3. Launch a `researcher` on a mission for it: the question, the expected result, a
-  starting lens, and the route and target by id.
+  starting lens, and the route and target by id. Before launching several missions at
+   once, compare their briefs for an open statement or a benchmark that more than one
+   rests on, and declare each overlap in the `needs` of every route concerned: the briefs
+   then agree on what is required of it, and on which mission supplies it first.
 4. Evaluate and apply the handoff's `deltas`; adapt `next` to the current evidence and
    priorities. A repair mission retains every reported defect: address it or explicitly
    explain why it remains unresolved.
