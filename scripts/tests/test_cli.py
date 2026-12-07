@@ -25,6 +25,33 @@ class CommandLineTests(CheckerFixture):
         self.assertIn("route ap:a: blocked on cand:a", result.stdout)
         self.assertIn("candidate cand:a: A holds.", result.stdout)
 
+    def test_the_summary_lists_needs_and_groups_routes_resting_on_one_statement(self):
+        self.ledger([node("conj:main", kind="conjecture", status="open"),
+                     node("lem:gap", kind="lemma", status="open")])
+        self.checkpoint("c", candidates=[{"id": "cand:a", "statement": "A holds."}])
+        self.portfolio({"id": "ap:a", "state": "active", "needs": ["cand:a", "lem:gap"]},
+                       {"id": "ap:b", "state": "blocked", "blocker": "cand:a"},
+                       {"id": "ap:c", "state": "active", "needs": ["lem:gap"]})
+        result = self.cli()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("route ap:a: active\n  needs: cand:a, lem:gap\n", result.stdout)
+        self.assertIn("shared cand:a (live candidate, research/explorations/2026-08-26-c.md): "
+                      "ap:a (active), ap:b (blocked)", result.stdout)
+        self.assertIn("shared lem:gap (open node, modules/test.md): ap:a (active), ap:c (active)",
+                      result.stdout)
+        fast = self.cli("--fast")
+        self.assertEqual(fast.returncode, 0, fast.stdout + fast.stderr)
+        self.assertIn("shared lem:gap (open node): ap:a (active), ap:c (active)", fast.stdout)
+
+    def test_a_blocked_route_without_a_blocker_fails_without_a_traceback(self):
+        self.ledger([node("conj:main", kind="conjecture", status="open")])
+        self.portfolio({"id": "ap:a", "state": "blocked"})
+        result = self.cli("--fast")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("ap:a.blocker: required when blocked", result.stdout)
+        self.assertIn("route ap:a: blocked\n", result.stdout)
+        self.assertNotIn("Traceback", result.stderr)
+
     def test_errors_exit_one_without_crashing_on_malformed_input(self):
         self.ledger([node("thm:a", status=["proved"]), "not a mapping"])
         result = self.cli()

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import unittest
 
+from checks import analyze
 from fixtures import CheckerFixture, node
 
 TARGET = node("conj:main", kind="conjecture", status="open")
@@ -167,6 +168,98 @@ class PortfolioTests(CheckerFixture):
         self.brief("conj:main")
         self.portfolio({"id": "ap:a", "state": "active"}, {"id": "ap:b", "state": "closed"})
         self.assertIn("the target 'conj:main' is refuted; close ap:a", self.errors())
+
+
+class NeedsTests(CheckerFixture):
+    """An active route names the open statements it rests on, by id, so that two routes
+    waiting on the same statement are seen as one obstacle before a batch is dispatched."""
+
+    def setUp(self):
+        super().setUp()
+        self.ledger([TARGET, node("lem:gap", kind="lemma", status="open"),
+                     node("lem:done", kind="lemma"),
+                     node("def:norm", kind="definition", status="defined"),
+                     node("lem:false", kind="lemma", status="refuted", refuted_by=["prop:cx"]),
+                     node("prop:cx", kind="proposition")])
+        self.checkpoint("propose", candidates=[{"id": "cand:bound", "statement": "B."},
+                                               {"id": "cand:gone", "statement": "G."}])
+        self.checkpoint("close", date="2026-08-27", closes=["cand:gone"])
+
+    def test_needs_resolve_to_a_live_candidate_or_an_open_node(self):
+        self.portfolio({"id": "ap:a", "state": "active", "needs": ["cand:bound", "lem:gap"]})
+        self.assertClean()
+        self.assertEqual(self.check()["needs"], {"ap:a": ["cand:bound", "lem:gap"]})
+
+    def test_a_paraphrase_a_closed_candidate_or_a_settled_node_is_an_error(self):
+        self.portfolio({"id": "ap:a", "state": "active",
+                        "needs": ["the uniform bound", "cand:gone", "cand:never",
+                                  "lem:done", "lem:false", "def:norm"]})
+        errors = self.errors()
+        self.assertIn("ap:a.needs: 'the uniform bound' is neither a ledger node nor a live "
+                      "candidate; name the original statement by its id", errors)
+        self.assertIn("ap:a.needs: 'cand:never' is neither a ledger node nor a live", errors)
+        self.assertIn("ap:a.needs: 'cand:gone' was closed; name the statement that replaced "
+                      "it, or drop it", errors)
+        self.assertIn("ap:a.needs: 'lem:done' is now proved; drop it", errors)
+        self.assertIn("ap:a.needs: 'lem:false' is now refuted; reassess the route", errors)
+        self.assertIn("ap:a.needs: 'def:norm' is defined, not an open statement", errors)
+        self.assertEqual(self.check()["shared"], {})
+
+    def test_a_definition_still_serves_as_a_blocker_as_before(self):
+        self.portfolio({"id": "ap:a", "state": "blocked", "blocker": "def:norm"})
+        self.assertClean()
+
+    def test_needs_is_a_list_of_unique_ids_on_an_active_route_only(self):
+        self.portfolio({"id": "ap:a", "state": "active", "needs": "cand:bound"},
+                       {"id": "ap:n", "state": "active", "needs": None},
+                       {"id": "ap:m", "state": "active", "needs": [1, ["cand:bound"], " "]},
+                       {"id": "ap:z", "state": "active", "needs": []},
+                       {"id": "ap:b", "state": "active", "needs": ["cand:bound", "cand:bound"]},
+                       {"id": "ap:c", "state": "blocked", "blocker": "lem:gap",
+                        "needs": ["cand:bound"]},
+                       {"id": "ap:d", "state": "closed", "needs": ["cand:bound"]})
+        errors = self.errors()
+        self.assertIn("ap:a.needs: must be a list", errors)
+        self.assertIn("ap:n.needs: must be a list; leave the field out", errors)
+        self.assertIn("ap:m.needs: entries must be non-empty strings", errors)
+        self.assertNotIn("ap:z", errors)
+        self.assertIn("ap:b.needs: duplicate entry 'cand:bound'", errors)
+        self.assertIn("ap:c.needs: only for an active route; a blocked route names its "
+                      "blocker", errors)
+        self.assertIn("ap:d.needs: only for an active route", errors)
+
+    def test_routes_resting_on_one_statement_are_grouped_with_its_source(self):
+        self.portfolio({"id": "ap:a", "state": "active", "needs": ["cand:bound", "lem:gap"]},
+                       {"id": "ap:b", "state": "active", "needs": ["cand:bound"]},
+                       {"id": "ap:c", "state": "blocked", "blocker": "lem:gap"},
+                       {"id": "ap:d", "state": "blocked", "blocker": "cand:bound"},
+                       {"id": "ap:e", "state": "active", "needs": ["cand:gone"]},
+                       {"id": "ap:f", "state": "closed"})
+        shared = self.check()["shared"]
+        self.assertEqual(shared["cand:bound"], {
+            "routes": ["ap:a", "ap:b", "ap:d"], "kind": "candidate", "status": "live",
+            "source": "research/explorations/2026-08-26-propose.md"})
+        self.assertEqual(shared["lem:gap"]["routes"], ["ap:a", "ap:c"])
+        self.assertEqual(shared["lem:gap"]["status"], "open")
+        self.assertEqual(sorted(shared), ["cand:bound", "lem:gap"])
+
+    def test_routes_blocked_on_one_statement_form_a_group_on_their_own(self):
+        self.portfolio({"id": "ap:a", "state": "blocked", "blocker": "cand:bound"},
+                       {"id": "ap:b", "state": "blocked", "blocker": "cand:bound"})
+        self.assertEqual(self.check()["shared"]["cand:bound"]["routes"], ["ap:a", "ap:b"])
+
+    def test_a_node_without_the_manuscript_has_no_source(self):
+        self.portfolio({"id": "ap:a", "state": "active", "needs": ["lem:gap"]},
+                       {"id": "ap:b", "state": "active", "needs": ["lem:gap"]})
+        self.assertEqual(self.check()["shared"]["lem:gap"]["source"], "modules/test.md")
+        self.anchors = None
+        report = analyze(self.root, fast=True)
+        self.assertEqual(report["shared"]["lem:gap"]["source"], None)
+
+    def test_one_route_alone_is_not_a_shared_group(self):
+        self.portfolio({"id": "ap:a", "state": "active", "needs": ["cand:bound"]},
+                       {"id": "ap:b", "state": "active", "needs": ["lem:gap"]})
+        self.assertEqual(self.check()["shared"], {})
 
 
 if __name__ == "__main__":

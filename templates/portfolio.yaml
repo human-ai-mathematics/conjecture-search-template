@@ -12,4 +12,5 @@ approaches:
     state: active             # active | blocked | closed
     # blocker: cand:slug      # required when blocked: a node id or a live candidate id
     # reopen_if: >-           # only if more than "the blocker is settled" reopens it
+    # needs: [cand:slug]      # only when active: open statements it rests on, by id
     # next: >-                # the discriminating test this route would run next
